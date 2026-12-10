@@ -1,8 +1,8 @@
 # data_prep: combine fallacy datasets
 
-`combine.py` merges MAFALDA, CoCoLoFa, LOGIC/LogicClimate, SmartyPat, EthiX
-and (once its real parquet files are downloaded) DebateLabKIT
-arguments-and-debates into one JSONL with one shared label set,
+`combine.py` merges MAFALDA, CoCoLoFa, LOGIC/LogicClimate, SmartyPat, EthiX,
+the FOLIO / ProofWriter / AR-LSAT data bundled with Logic-LM, and (once its
+real parquet files are downloaded) DebateLabKIT arguments-and-debates into one JSONL with one shared label set,
 duplicates removed and leak-free splits. Standard library only (pyarrow for
 arguments-and-debates).
 
@@ -56,3 +56,22 @@ licence); pass the folders you extracted.
 - Thresholds: `--dup-jaccard`, `--contain`, `--link-jaccard`.
 - CoCoLoFa workers appear in several splits; split by `worker_id` if you
   want to test generalisation to new writers.
+
+## Logic-LM datasets (`--logiclm path/to/Logic-LLM-main`)
+
+Logic-LM never trains: it only evaluates on these, and its scripts never
+read the train files. Here:
+
+- FOLIO, ProofWriter, AR-LSAT train items: train, with 15% of each dataset's
+  stories held out as dev for calibration (design doc 5.2.1).
+- Their dev / test items (what Logic-LM reports on): always test, so the SOM
+  never trains on them and results stay comparable with Logic-LM.
+- Items about one story share a split. Different questions about one story
+  are never treated as duplicates (AR-LSAT also repeats question wording
+  with different options).
+- LogicalDeduction is left out: 294 of its 300 dev puzzles also appear in
+  its train file.
+- ProntoQA ships a dev set only, so it is left out too.
+- Text = premises + question. `premises`, `question`, `options`, `answer`
+  and `reasoning_kind` (deductive / constraint) are kept for later stages.
+  This copy of FOLIO has no gold formulas.

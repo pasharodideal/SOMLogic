@@ -31,7 +31,9 @@ SOURCE_FAMILY = {  # record source -> label_map vocabulary
     "mafalda_gold": "mafalda", "cocolofa": "cocolofa", "logic_edu": "logic",
     "logic_climate": "logic", "smartypat": "smartypat", "smartypat_aug": "smartypat",
 }
-ARGUMENT_POSITIVE_SOURCES = {"mafalda_gold", "cocolofa", "logic_edu", "smartypat", "smartypat_aug", "ethix", "argdeb"}
+ARGUMENT_POSITIVE_SOURCES = {"mafalda_gold", "cocolofa", "logic_edu", "smartypat", "smartypat_aug", "ethix", "argdeb",
+                             "folio", "proofwriter", "ar_lsat"}
+UNLABELLED_ARGUMENT_SOURCES = {"ethix", "argdeb", "folio", "proofwriter", "ar_lsat"}  # arguments, no fallacy labels
 # Requests that ask *for* an argument still contain none, but they are close
 # to the boundary, so they are left out of the negatives rather than guessed.
 ASKS_FOR_ARGUMENT = re.compile(r"\b(argu|persuad|convinc|debat|pros and cons|for and against|justif|opinion)", re.I)
@@ -80,7 +82,7 @@ def examples_from_record(r):
         out.append(ex("scheme", r, list(TASKS["scheme"]["options"]), [r["scheme"]]))
 
     # argument / no argument
-    if src in ARGUMENT_POSITIVE_SOURCES and (hf is True or src in ("ethix", "argdeb")
+    if src in ARGUMENT_POSITIVE_SOURCES and (hf is True or src in UNLABELLED_ARGUMENT_SOURCES
                                              or r.get("negative_kind") == "written_none"):
         out.append(ex("argument", r, ["argument", "no argument"], ["argument"], weak=True))
     elif src == "smartypat_sound":

@@ -9,7 +9,12 @@ Usage (point each flag at the extracted dataset folder; all are optional):
       --smartypat path/to/Smarty-main \
       --ethix     path/to/EthiX-main \
       --argdeb    path/to/arguments-and-debates \
+      --logiclm   path/to/Logic-LLM-main \
       --out       out_dir
+
+or let it find everything (zipped or not) under one folder:
+
+  python data_prep/combine.py --datasets-dir datasets --out out_dir
 
 Writes to out_dir:
   all.jsonl     every input record, with de-duplication and split fields added
@@ -46,6 +51,9 @@ PRIORITY = {
     "smartypat": 60,
     "smartypat_aug": 50,
     "ethix": 40,
+    "folio": 36,
+    "proofwriter": 34,
+    "ar_lsat": 32,
     "argdeb": 30,
     "smartypat_sound": 20,
     "mafalda_unlabeled": 10,
@@ -217,8 +225,40 @@ def load_argdeb(root: Path):
                       group=f"argdeb:{subset}")
 
 
+# Logic-LM (Pan et al., 2023) bundles these; Logic-LM itself only evaluates on
+# them (dev / test) and never reads the train files.
+LOGICLM_DATASETS = {"FOLIO": ("folio", "deductive"), "ProofWriter": ("proofwriter", "deductive"),
+                    "AR-LSAT": ("ar_lsat", "constraint")}
+# LogicalDeduction is left out: 294 of its 300 dev puzzles also appear in train.
+LOGICLM_CALIBRATION_FRACTION = 15  # % of train stories held out (design doc 5.2.1)
+
+
+def load_logiclm(root: Path):
+    """Logic-LM's data/ folder. Train items: train, with 15% of stories held
+    out as dev (for calibration). Logic-LM's dev/test items: test, so the SOM
+    never trains on what Logic-LM is evaluated on. Items sharing a story are
+    grouped, so they always land in one split."""
+    for ds, (source, kind) in LOGICLM_DATASETS.items():
+        for split_file in ("train", "dev", "test"):
+            path = root / "data" / ds / f"{split_file}.json"
+            if not path.exists():
+                continue
+            for x in json.load(open(path, encoding="utf-8")):
+                story = hashlib.sha256(norm_for_dedup(x["context"]).encode()).hexdigest()[:16]
+                if split_file == "train":
+                    h = int(hashlib.sha256(f"calib:{ds}:{story}".encode()).hexdigest(), 16) % 100
+                    split = "dev" if h < LOGICLM_CALIBRATION_FRACTION else "train"
+                else:
+                    split = "test"
+                text = x["context"].strip() + "\n" + x["question"].strip()
+                yield rec(source, x["id"], text, orig_split=split, group=f"{source}_story:{story}",
+                          premises=clean_ws(x["context"]), question=clean_ws(x["question"]),
+                          options=x.get("options"), answer=x.get("answer"),
+                          reasoning_kind=kind, logiclm_split=split_file)
+
+
 LOADERS = dict(mafalda=load_mafalda, cocolofa=load_cocolofa, logic=load_logic,
-               smartypat=load_smartypat, ethix=load_ethix, argdeb=load_argdeb)
+               smartypat=load_smartypat, ethix=load_ethix, argdeb=load_argdeb, logiclm=load_logiclm)
 
 # ---------------------------------------------------------------- dedup
 
@@ -324,6 +364,7 @@ MARKERS = {
     "smartypat": ("statistics/SmartyPat_label.csv", 2),
     "ethix": ("label_descriptions.txt", 1),
     "cocolofa": ("dev.json", 1),
+    "logiclm": ("models/logic_program.py", 2),
 }  # arguments-and-debates is found by its parquet folders, see find_datasets
 
 
@@ -435,6 +476,19 @@ def main(argv=None):
         exact[n].append(i)
     exact_pairs = [(v[0], j) for v in exact.values() for j in v[1:] if norms[v[0]]]
     near, contained = find_pairs(norms, a.dup_jaccard, a.contain, a.link_jaccard)
+    # Several questions about one story (FOLIO, ProofWriter, AR-LSAT) look
+    # near-identical but ask different things: never duplicates, only linked.
+    def asked(r):  # AR-LSAT repeats question wording with different options
+        if r.get("question") is None:
+            return None
+        return norm_for_dedup(r["question"] + " " + " ".join(r.get("options") or []))
+
+    def different_question(i, j):
+        qi, qj = asked(recs[i]), asked(recs[j])
+        return qi is not None and qj is not None and qi != qj
+    contained += [p for p in near + exact_pairs if different_question(*p)]
+    near = [p for p in near if not different_question(*p)]
+    exact_pairs = [p for p in exact_pairs if not different_question(*p)]
     for i, j in exact_pairs + near:
         dsu.union(i, j)
 
