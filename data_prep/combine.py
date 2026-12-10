@@ -54,6 +54,8 @@ PRIORITY = {
     "folio": 36,
     "proofwriter": 34,
     "ar_lsat": 32,
+    "prontoqa": 33,
+    "logical_deduction": 31,
     "argdeb": 30,
     "smartypat_sound": 20,
     "mafalda_unlabeled": 10,
@@ -228,9 +230,14 @@ def load_argdeb(root: Path):
 # Logic-LM (Pan et al., 2023) bundles these; Logic-LM itself only evaluates on
 # them (dev / test) and never reads the train files.
 LOGICLM_DATASETS = {"FOLIO": ("folio", "deductive"), "ProofWriter": ("proofwriter", "deductive"),
+                    "ProntoQA": ("prontoqa", "deductive"),
+                    "LogicalDeduction": ("logical_deduction", "constraint"),
                     "AR-LSAT": ("ar_lsat", "constraint")}
-# LogicalDeduction is left out: 294 of its 300 dev puzzles also appear in train.
+# ProntoQA ships only dev (Logic-LM's test set), so it is test-only here.
+# LogicalDeduction: 294 of its 300 dev puzzles reappear in train (same
+# paragraph, another question), so train items whose puzzle is in dev are dropped.
 LOGICLM_CALIBRATION_FRACTION = 15  # % of train stories held out (design doc 5.2.1)
+LOGICLM_DROPPED = Counter()
 
 
 def load_logiclm(root: Path):
@@ -238,14 +245,20 @@ def load_logiclm(root: Path):
     out as dev (for calibration). Logic-LM's dev/test items: test, so the SOM
     never trains on what Logic-LM is evaluated on. Items sharing a story are
     grouped, so they always land in one split."""
+    def story_of(x):
+        return hashlib.sha256(norm_for_dedup(x["context"]).encode()).hexdigest()[:16]
+
     for ds, (source, kind) in LOGICLM_DATASETS.items():
-        for split_file in ("train", "dev", "test"):
-            path = root / "data" / ds / f"{split_file}.json"
-            if not path.exists():
-                continue
-            for x in json.load(open(path, encoding="utf-8")):
-                story = hashlib.sha256(norm_for_dedup(x["context"]).encode()).hexdigest()[:16]
+        files = {s: root / "data" / ds / f"{s}.json" for s in ("train", "dev", "test")}
+        data = {s: json.load(open(p, encoding="utf-8")) for s, p in files.items() if p.exists()}
+        eval_stories = {story_of(x) for s in ("dev", "test") for x in data.get(s, [])}
+        for split_file, items in data.items():
+            for x in items:
+                story = story_of(x)
                 if split_file == "train":
+                    if story in eval_stories:  # would leak an evaluation puzzle into training
+                        LOGICLM_DROPPED[ds] += 1
+                        continue
                     h = int(hashlib.sha256(f"calib:{ds}:{story}".encode()).hexdigest(), 16) % 100
                     split = "dev" if h < LOGICLM_CALIBRATION_FRACTION else "train"
                 else:
@@ -255,6 +268,9 @@ def load_logiclm(root: Path):
                           premises=clean_ws(x["context"]), question=clean_ws(x["question"]),
                           options=x.get("options"), answer=x.get("answer"),
                           reasoning_kind=kind, logiclm_split=split_file)
+    if LOGICLM_DROPPED:
+        print(f"[logiclm] train items dropped because their story is in dev/test: {dict(LOGICLM_DROPPED)}",
+              file=sys.stderr)
 
 
 LOADERS = dict(mafalda=load_mafalda, cocolofa=load_cocolofa, logic=load_logic,

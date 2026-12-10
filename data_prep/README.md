@@ -69,9 +69,20 @@ read the train files. Here:
 - Items about one story share a split. Different questions about one story
   are never treated as duplicates (AR-LSAT also repeats question wording
   with different options).
-- LogicalDeduction is left out: 294 of its 300 dev puzzles also appear in
-  its train file.
-- ProntoQA ships a dev set only, so it is left out too.
+- LogicalDeduction: 294 of its 300 dev puzzles reappear in its train file,
+  so train items whose puzzle is in dev/test are dropped (708 of 1,200).
+- ProntoQA ships a dev set only (Logic-LM's test set), so it is test-only.
+- `logiclm_split` keeps Logic-LM's own split, so results on exactly
+  Logic-LM's test items can be reported separately.
 - Text = premises + question. `premises`, `question`, `options`, `answer`
   and `reasoning_kind` (deductive / constraint) are kept for later stages.
   This copy of FOLIO has no gold formulas.
+
+## Label inventory
+
+`inventory.py` lists every fallacy label per dataset with a real example,
+which labels the mapping merges, and the non-fallacy argument types:
+
+```bash
+python data_prep/inventory.py --all OUT/all.jsonl --md docs/fallacy_inventory.md
+```

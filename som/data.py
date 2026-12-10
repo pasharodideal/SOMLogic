@@ -32,8 +32,8 @@ SOURCE_FAMILY = {  # record source -> label_map vocabulary
     "logic_climate": "logic", "smartypat": "smartypat", "smartypat_aug": "smartypat",
 }
 ARGUMENT_POSITIVE_SOURCES = {"mafalda_gold", "cocolofa", "logic_edu", "smartypat", "smartypat_aug", "ethix", "argdeb",
-                             "folio", "proofwriter", "ar_lsat"}
-UNLABELLED_ARGUMENT_SOURCES = {"ethix", "argdeb", "folio", "proofwriter", "ar_lsat"}  # arguments, no fallacy labels
+                             "folio", "proofwriter", "ar_lsat", "prontoqa", "logical_deduction"}
+UNLABELLED_ARGUMENT_SOURCES = {"ethix", "argdeb", "folio", "proofwriter", "ar_lsat", "prontoqa", "logical_deduction"}  # arguments, no fallacy labels
 # Requests that ask *for* an argument still contain none, but they are close
 # to the boundary, so they are left out of the negatives rather than guessed.
 ASKS_FOR_ARGUMENT = re.compile(r"\b(argu|persuad|convinc|debat|pros and cons|for and against|justif|opinion)", re.I)
