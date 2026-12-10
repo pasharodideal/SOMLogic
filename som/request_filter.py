@@ -24,7 +24,7 @@ ARGUMENT_CUES = re.compile(
     r"\b(because|therefore|thus|hence|since|so that|it follows|which means|consequently|"
     r"premise|conclusion|valid|fallac|argument|proves?|implies|must be|if .{1,80} then|"
     # reasoning tasks count too (design decision: argument OR reasoning task)
-    r"syllogism|deduce|infer|puzzle|riddle|logic(al)?|solve|if .{1,80}, (who|what|which|how|is|are|can|does))\b",
+    r"syllogism|deduce|infer|puzzle|riddle|logic(al)?|solve|if|unless|given that|assuming)\b",
     re.I,
 )
 
