@@ -1,0 +1,9 @@
+torch>=2.1
+sentencepiece
+six
+regex
+requests
+tqdm
+numpy
+packaging
+# optional: pyarrow (only for data_prep --argdeb)
