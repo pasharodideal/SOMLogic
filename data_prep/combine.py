@@ -316,8 +316,68 @@ def agree(v, w):
     return covered(v["labels"], w["labels"]) or covered(w["labels"], v["labels"])
 
 
+# A file only that dataset has, and how many folders up its root is.
+MARKERS = {
+    "mafalda": ("datasets/gold_standard_dataset.jsonl", 2),
+    "logic": ("data/edu_train.csv", 2),
+    "smartypat": ("statistics/SmartyPat_label.csv", 2),
+    "ethix": ("label_descriptions.txt", 1),
+    "cocolofa": ("dev.json", 1),
+}  # arguments-and-debates is found by its parquet folders, see find_datasets
+
+
+def unzip_all(folder: Path):
+    """Extract every .zip in `folder` into folder/<zip name>/ (once)."""
+    import zipfile
+    for z in sorted(folder.glob("*.zip")):
+        dest = folder / z.stem
+        if dest.exists():
+            continue
+        with zipfile.ZipFile(z) as zf:
+            names = [n for n in zf.namelist() if not n.startswith("__MACOSX/") and "/._" not in n]
+            zf.extractall(dest, members=names)  # zipfile strips absolute paths and ".."
+        print(f"unzipped {z.name} -> {dest}", file=sys.stderr)
+
+
+def find_datasets(folder: Path):
+    """Return {loader name: [root folders]} found anywhere under `folder`."""
+    found = defaultdict(list)
+    for key, (marker, up) in MARKERS.items():
+        name = Path(marker).name
+        for p in folder.rglob(name):
+            if "__MACOSX" in p.parts or not str(p).endswith(marker):
+                continue
+            root = p
+            for _ in range(up):
+                root = root.parent
+            if key == "ethix" and not (root / "Dataset.csv").exists():
+                continue
+            if key == "cocolofa" and not _is_cocolofa(root):
+                continue  # other datasets (e.g. ProofWriter) also ship train/dev/test.json
+            if root not in found[key]:
+                found[key].append(root)
+    # arguments-and-debates: any folder whose subfolders are arguments-* / debates-* with parquet files
+    for p in folder.rglob("*.parquet"):
+        if "__MACOSX" not in p.parts and p.parent.name.startswith(("arguments-", "debates-")):
+            if p.parent.parent not in found["argdeb"]:
+                found["argdeb"].append(p.parent.parent)
+    return found
+
+
+def _is_cocolofa(root: Path) -> bool:
+    if not all((root / f).exists() for f in ("train.json", "dev.json", "test.json")):
+        return False
+    readme = root / "README.md"
+    if readme.exists() and "cocolofa" in readme.read_text(errors="ignore").lower():
+        return True
+    with open(root / "dev.json", encoding="utf-8", errors="ignore") as f:
+        return '"comments"' in f.read(20000) and '"respond_to"' in f.read(200000)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--datasets-dir", type=Path,
+                    help="folder holding the datasets (zipped or not); each is found automatically")
     for k in LOADERS:
         ap.add_argument(f"--{k}", type=Path)
     ap.add_argument("--out", type=Path, required=True)
@@ -327,15 +387,31 @@ def main(argv=None):
     ap.add_argument("--seed", default="somlogic")
     a = ap.parse_args(argv)
 
+    roots = {k: [getattr(a, k)] for k in LOADERS if getattr(a, k)}
+    if a.datasets_dir:
+        if not a.datasets_dir.is_dir():
+            ap.error(f"--datasets-dir {a.datasets_dir} is not a folder")
+        unzip_all(a.datasets_dir)
+        for k, found in find_datasets(a.datasets_dir).items():
+            if k in roots:
+                continue  # an explicit --<name> path wins
+            if k != "argdeb" and len(found) > 1:
+                print(f"[{k}] found {len(found)} copies; using {found[0]} "
+                      f"(others: {', '.join(map(str, found[1:]))})", file=sys.stderr)
+                found = found[:1]
+            roots[k] = found
+        missing = [k for k in LOADERS if k not in roots]
+        print("found: " + ", ".join(f"{k}={[str(r) for r in v]}" for k, v in roots.items())
+              + (f"; not found: {', '.join(missing)}" if missing else ""), file=sys.stderr)
+
     recs = []
     for k, fn in LOADERS.items():
-        root = getattr(a, k)
-        if root:
+        for root in roots.get(k, []):
             got = list(fn(root))
-            print(f"loaded {k}: {len(got)}", file=sys.stderr)
+            print(f"loaded {k} from {root}: {len(got)}", file=sys.stderr)
             recs.extend(got)
     if not recs:
-        ap.error("no dataset paths given")
+        ap.error("no datasets found or given")
 
     norms = [norm_for_dedup(r["text"]) for r in recs]
     dsu = DSU(len(recs))
