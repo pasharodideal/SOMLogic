@@ -25,6 +25,7 @@ import ast
 import csv
 import hashlib
 import json
+import os
 import re
 import sys
 import unicodedata
@@ -398,6 +399,13 @@ def main(argv=None):
     if a.datasets_dir:
         if not a.datasets_dir.is_dir():
             ap.error(f"--datasets-dir {a.datasets_dir} is not a folder")
+        try:
+            os.listdir(a.datasets_dir)
+        except PermissionError:
+            ap.error(f"cannot read {a.datasets_dir}: permission denied. On macOS, allow your terminal "
+                     "in System Settings > Privacy & Security > Files and Folders (Desktop / Documents / "
+                     "Downloads), or Full Disk Access, then restart the terminal; or move the folder "
+                     "out of Desktop / Documents / Downloads.")
         unzip_all(a.datasets_dir)
         for k, found in find_datasets(a.datasets_dir).items():
             if k in roots:
