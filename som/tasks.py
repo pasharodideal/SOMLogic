@@ -11,12 +11,14 @@ Edit freely; they are part of the model's input, so retrain after changes.
 from __future__ import annotations
 
 TASKS = {
+    # Positive = an argument OR a reasoning task (e.g. a logic puzzle with
+    # given facts); everything else is non-reasoning / non-argument.
     "argument": dict(
-        question="Does the text contain an argument: a claim supported by at least one reason?",
+        question="Does the text contain an argument or a reasoning task?",
         kind="single",
         options={
-            "argument": "a conclusion backed by one or more reasons",
-            "no argument": "request, question, story, description or unsupported claim",
+            "argument": "a conclusion backed by reasons, or a problem to reason out from given facts",
+            "no argument": "request, story, description or claim with nothing to reason from",
         },
     ),
     "fallacy": dict(

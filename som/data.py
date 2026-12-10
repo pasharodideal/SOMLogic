@@ -37,6 +37,13 @@ UNLABELLED_ARGUMENT_SOURCES = {"ethix", "argdeb", "folio", "proofwriter", "ar_ls
 # Requests that ask *for* an argument still contain none, but they are close
 # to the boundary, so they are left out of the negatives rather than guessed.
 ASKS_FOR_ARGUMENT = re.compile(r"\b(argu|persuad|convinc|debat|pros and cons|for and against|justif|opinion)", re.I)
+# Requests that are themselves reasoning tasks ("If A is older than B ..., who
+# is youngest?") count as reasoning, so they must not become negatives either.
+IS_REASONING_TASK = re.compile(
+    r"\b(because|therefore|thus|hence|since|implies|premise|conclusion|valid|syllogism|deduce|infer|"
+    r"puzzle|riddle|logic(al)?|solve|if .{1,80} then|if .{1,80}, (who|what|which|how|is|are|can|does))\b",
+    re.I,
+)
 
 
 def vocab(family: str, level: str):
@@ -114,12 +121,12 @@ def load_text_file(path, label, source):
 def load_dolly(path):
     """databricks-dolly-15k style jsonl: instruction / context / category.
     Instructions become 'no argument' examples, except those asking for an
-    argument (see ASKS_FOR_ARGUMENT)."""
+    argument (ASKS_FOR_ARGUMENT) or posing a reasoning task (IS_REASONING_TASK)."""
     with open(path, encoding="utf-8") as f:
         for i, line in enumerate(f):
             x = json.loads(line)
             t = " ".join(x.get("instruction", "").split())
-            if not t or ASKS_FOR_ARGUMENT.search(t):
+            if not t or ASKS_FOR_ARGUMENT.search(t) or IS_REASONING_TASK.search(t):
                 continue
             r = dict(source="requests", uid=f"dolly:{i}", split=hashed_split(t), text=t)
             yield ex("argument", r, ["argument", "no argument"], ["no argument"], text=t, context=None)

@@ -19,7 +19,7 @@ much scores change when the order changes (`order_consistency`).
 
 | task | kind | options |
 |---|---|---|
-| `argument` | single | argument / no argument |
+| `argument` | single | argument (an argument or a reasoning task) / no argument (everything else) |
 | `fallacy` | single | fallacy / no fallacy |
 | `family` | multi | emotion, logic, credibility, soundness |
 | `fallacy_type` | multi | 33 types (MAFALDA's 23 + extensions); each example only sees its source's own label set |

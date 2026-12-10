@@ -1,5 +1,6 @@
 """Cheap first gate before the model: is this an instruction or request
-with no argument in it (e.g. "write a poem about autumn")?
+with no argument and no reasoning task in it (e.g. "write a poem about
+autumn")?
 
 It only answers "request" when it is fairly sure; everything else goes to
 the model's argument / no-argument task. Rules, not learning: extend the
@@ -21,7 +22,9 @@ REQUEST_START = re.compile(
 # Signs that the text contains reasoning, or asks for its reasoning to be judged
 ARGUMENT_CUES = re.compile(
     r"\b(because|therefore|thus|hence|since|so that|it follows|which means|consequently|"
-    r"premise|conclusion|valid|fallac|argument|proves?|implies|must be|if .{1,80} then)\b",
+    r"premise|conclusion|valid|fallac|argument|proves?|implies|must be|if .{1,80} then|"
+    # reasoning tasks count too (design decision: argument OR reasoning task)
+    r"syllogism|deduce|infer|puzzle|riddle|logic(al)?|solve|if .{1,80}, (who|what|which|how|is|are|can|does))\b",
     re.I,
 )
 
