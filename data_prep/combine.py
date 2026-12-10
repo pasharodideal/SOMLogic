@@ -326,17 +326,24 @@ MARKERS = {
 }  # arguments-and-debates is found by its parquet folders, see find_datasets
 
 
-def unzip_all(folder: Path):
-    """Extract every .zip in `folder` into folder/<zip name>/ (once)."""
+def unzip_all(folder: Path, depth: int = 2):
+    """Extract every .zip in `folder`, or up to `depth` subfolders below it,
+    into <zip's folder>/<zip name>/ (once). Zips inside folders that came out
+    of another zip are left alone."""
     import zipfile
-    for z in sorted(folder.glob("*.zip")):
-        dest = folder / z.stem
+    zips = [z for d in range(depth + 1) for z in sorted(folder.glob("/".join(["*"] * d + ["*.zip"])))]
+    extracted = set()
+    for z in zips:
+        if "__MACOSX" in z.parts or any(p in extracted for p in z.parents):
+            continue
+        dest = z.parent / z.stem
+        extracted.add(dest)
         if dest.exists():
             continue
         with zipfile.ZipFile(z) as zf:
             names = [n for n in zf.namelist() if not n.startswith("__MACOSX/") and "/._" not in n]
             zf.extractall(dest, members=names)  # zipfile strips absolute paths and ".."
-        print(f"unzipped {z.name} -> {dest}", file=sys.stderr)
+        print(f"unzipped {z} -> {dest}", file=sys.stderr)
 
 
 def find_datasets(folder: Path):
