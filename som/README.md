@@ -79,6 +79,20 @@ Outputs in the run folder: `model.pt`, `config.json`, `spm.model`,
 rate by kind of negative, ECE before and after calibration, option-order
 consistency, latency per example, peak GPU memory).
 
+## Run on an Apple Silicon Mac
+
+Uses the Mac's GPU through PyTorch's MPS backend, in full precision
+(mixed precision is off by default on MPS). Start with the small model and
+a timing run; unified memory is shared with the rest of the system.
+
+```bash
+python -m som.train --clean combined/clean.jsonl --pretrained deberta-v3-xsmall --dolly databricks-dolly-15k.jsonl --batch-size 8 --grad-accum 4 --max-len 384 --max-steps 50 --out runs/mac-timing
+```
+
+If an operation is not supported on MPS, PyTorch stops with an error naming
+it. Setting `PYTORCH_ENABLE_MPS_FALLBACK=1` runs such operations on the CPU
+instead (slower). `--device cpu` forces the CPU.
+
 ## Verified here (CPU, no GPU, no downloads)
 
 - The vendored model code runs forward and backward on PyTorch 2.15.
@@ -92,6 +106,7 @@ consistency, latency per example, peak GPU memory).
 
 - Loading the real `deberta-v3-base` checkpoint. huggingface.co is blocked
   here. The loader fails loudly if encoder weights are missing.
+- MPS on Apple Silicon (not available here).
 - fp16 on a T4. If the loss becomes NaN, rerun with `--amp off` or a lower `--lr`.
 - Memory and speed of the defaults (batch 8 x accumulation 4, 512 tokens).
   The timing run shows seconds per step.

@@ -28,7 +28,8 @@ class SOM:
         self.tok = load_tokenizer(run / "spm.model")
         encoder, _, _ = load_encoder(config=cfg)
         ensure_option_embedding(encoder, self.tok, init=False)
-        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        from .train import pick_device
+        self.device = pick_device(device or "auto")
         self.model = OptionScorer(encoder, cfg["hidden_size"])
         self.model.load_state_dict(torch.load(run / "model.pt", map_location="cpu", weights_only=True))
         self.model.to(self.device).eval()

@@ -1,5 +1,8 @@
 """Train the option-scoring System One Model.
 
+Apple Silicon Mac (MPS, real weights; start small):
+  python -m som.train --clean OUT/clean.jsonl --pretrained deberta-v3-xsmall --batch-size 8 --grad-accum 4 --max-len 384 --out runs/som-xsmall
+
 Colab / Kaggle (GPU, real weights):
   python -m som.train --clean OUT/clean.jsonl --pretrained deberta-v3-base --out runs/som-base
 
@@ -9,6 +12,7 @@ CPU check without downloads (tiny untrained encoder, tokenizer trained on the da
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
 import random
@@ -56,6 +60,31 @@ def train_tiny_spm(examples, out_dir: Path, vocab_size=2000) -> Path:
     return out_dir / "spm.model"
 
 
+def pick_device(name="auto"):
+    if name != "auto":
+        return name
+    if torch.cuda.is_available():
+        return "cuda"
+    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+        return "mps"  # Apple Silicon GPU
+    return "cpu"
+
+
+def autocast(device, amp):
+    """Mixed precision only when asked for; a plain context otherwise, so
+    devices without autocast support (older PyTorch on MPS) still work."""
+    if amp is None:
+        return contextlib.nullcontext()
+    return torch.autocast(device_type=device.split(":")[0], dtype=amp)
+
+
+def sync(device):
+    if device.startswith("cuda"):
+        torch.cuda.synchronize()
+    elif device == "mps":
+        torch.mps.synchronize()
+
+
 def weights_for(examples, power=0.5):
     """Sampling weights: each task's share grows as n**power, so big tasks
     don't drown small ones; within a task, sources are balanced the same way."""
@@ -84,11 +113,10 @@ def predict_logits(model, enc, examples, bs, device, shuffle=False, seed=0, amp=
     for i in range(0, len(examples), bs):
         chunk = examples[i:i + bs]
         b, rows, cols = enc.batch(chunk, shuffle_options=shuffle, rng=rng, device=device)
-        with torch.autocast(device_type=device.split(":")[0], dtype=amp, enabled=amp is not None):
+        with autocast(device, amp):
             lg = model(**b)
         out.extend(gather_logits(lg.float().cpu(), chunk, rows, cols))
-    if device.startswith("cuda"):
-        torch.cuda.synchronize()
+    sync(device)
     ms = 1000 * (time.perf_counter() - t0) / max(1, len(examples))
     return out, ms
 
@@ -152,14 +180,16 @@ def main(argv=None):
     ap.add_argument("--max-len", type=int, default=512)
     ap.add_argument("--eval-every", type=int, default=0, help="steps; 0 = once per epoch")
     ap.add_argument("--seed", type=int, default=13)
-    ap.add_argument("--amp", choices=["auto", "fp16", "bf16", "off"], default="auto")
+    ap.add_argument("--amp", choices=["auto", "fp16", "bf16", "off"], default="auto",
+                    help="auto: fp16/bf16 on CUDA, off on MPS and CPU")
+    ap.add_argument("--device", default="auto", help="auto | cuda | mps | cpu")
     a = ap.parse_args(argv)
 
     random.seed(a.seed)
     torch.manual_seed(a.seed)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = pick_device(a.device)
     amp = None
     if a.amp == "auto" and device == "cuda":
         amp = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16  # T4: fp16
@@ -228,7 +258,7 @@ def main(argv=None):
         for j in range(a.grad_accum):
             chunk = [train[i] for i in idx[j * a.batch_size:(j + 1) * a.batch_size]]
             b, rows, cols = enc.batch(chunk, shuffle_options=True, rng=rng, device=device)
-            with torch.autocast(device_type=device, dtype=amp, enabled=amp is not None):
+            with autocast(device, amp):
                 lg = model(**b)
             loss = loss_fn(gather_logits(lg.float(), chunk, rows, cols), chunk) / a.grad_accum
             scaler.scale(loss).backward()
@@ -265,7 +295,8 @@ def main(argv=None):
         dev_uncalibrated=evaluate(dev, dev_lg, {}), dev=evaluate(dev, dev_lg, temps),
         test=evaluate(test, test_lg, temps, test_shuf),
         latency_ms_per_example=ms,
-        peak_gpu_memory_mb=(torch.cuda.max_memory_allocated() / 2**20) if device == "cuda" else None,
+        peak_gpu_memory_mb=(torch.cuda.max_memory_allocated() / 2**20) if device == "cuda"
+        else (torch.mps.driver_allocated_memory() / 2**20) if device == "mps" else None,
         params_millions=sum(p.numel() for p in model.parameters()) / 1e6,
     )
     json.dump(report, open(out / "report.json", "w"), indent=1)
